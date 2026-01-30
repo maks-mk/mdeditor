@@ -13,12 +13,14 @@ class Preview(QWebEngineView):
         if ok:
             self.is_loaded = True
 
-    def update_content(self, html_content, extra_css="", force_reload=False):
+    def update_content(self, html_content, extra_css="", force_reload=False, is_dark=False):
         # --- FIX 4: Safety Check for IPC Message Size ---
         # Если HTML слишком большой (> 500KB), отправлять его через JS (json.dumps) опасно.
         # Это может вызвать зависание или IPC Error. В таком случае делаем полную перезагрузку.
         SAFE_JS_LIMIT = 500_000 
         is_too_large = len(html_content) > SAFE_JS_LIMIT
+
+        mermaid_theme = 'dark' if is_dark else 'default'
 
         if self.is_loaded and not force_reload and not is_too_large:
             # Use JS to update body content to preserve scroll position
@@ -32,6 +34,13 @@ class Preview(QWebEngineView):
                     if (style) {{
                         style.innerHTML = {css_js};
                     }}
+                    
+                    if (window.mermaid) {{
+                        try {{
+                            mermaid.initialize({{ startOnLoad: false, theme: '{mermaid_theme}' }});
+                        }} catch (e) {{}}
+                        mermaid.run();
+                    }}
                 """
                 self.page().runJavaScript(js)
             
@@ -44,6 +53,17 @@ class Preview(QWebEngineView):
             <!DOCTYPE html>
             <html>
             <head>
+                <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+                <script>
+                    document.addEventListener("DOMContentLoaded", function() {{
+                        if (window.mermaid) {{
+                            try {{
+                                mermaid.initialize({{ startOnLoad: false, theme: '{mermaid_theme}' }});
+                            }} catch (e) {{}}
+                            mermaid.run();
+                        }}
+                    }});
+                </script>
                 <style>
                     body {{
                         font-family: sans-serif;

@@ -336,16 +336,52 @@ class MainWindow(QMainWindow):
         try:
             text = self.editor.toPlainText()
             processed_text = self.preprocess_text(text)
-            html = markdown.markdown(processed_text, extensions=['fenced_code', 'tables', 'codehilite', 'nl2br', 'sane_lists'])
+            
+            # --- MERMAID SUPPORT START ---
+            # Функция-форматтер для pymdownx.superfences
+            def custom_fence_mermaid(source, language, class_name, options, md, **kwargs):
+                return f'<div class="mermaid">{source}</div>'
+
+            # Конфигурация расширений
+            extension_configs = {
+                'pymdownx.superfences': {
+                    'custom_fences': [
+                        {
+                            'name': 'mermaid',
+                            'class': 'mermaid',
+                            'format': custom_fence_mermaid
+                        }
+                    ]
+                }
+            }
+            
+            extensions = [
+                'fenced_code', 
+                'tables', 
+                'codehilite', 
+                'nl2br', 
+                'sane_lists',
+                'pymdownx.superfences' # Заменяет стандартный fenced_code для mermaid
+            ]
+            
+            html = markdown.markdown(
+                processed_text, 
+                extensions=extensions,
+                extension_configs=extension_configs
+            )
+            # --- MERMAID SUPPORT END ---
             
             extra_css = self.current_theme.get("preview_css", "")
-            self.preview.update_content(html, self.pygments_css + "\n" + extra_css, force_reload=force_reload)
+            
+            # Передаем тему (dark/light) в превью, чтобы Mermaid знал, как рисовать
+            is_dark = self.current_theme['name'] == 'Dark'
+            self.preview.update_content(html, self.pygments_css + "\n" + extra_css, force_reload=force_reload, is_dark=is_dark)
             
             if not self.loading_file:
                 self.set_dirty(True)
         except Exception as e:
             print(f"Render error: {e}")
-
+            
     def preprocess_text(self, text):
         parts = []
         last_pos = 0
