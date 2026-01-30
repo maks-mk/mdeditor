@@ -48,8 +48,10 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         italic_format.setFontItalic(True)
         if self.colors.get("italic"):
              italic_format.setForeground(QColor(self.colors["italic"]))
-        self.rules.append((re.compile(r"\*.*?\*"), italic_format))
-        self.rules.append((re.compile(r"_.*?_"), italic_format))
+        
+        # Используем negative lookahead/lookbehind, чтобы не захватывать **bold** как italic
+        self.rules.append((re.compile(r"(?<!\*)\*(?![*]).*?(?<!\*)\*(?![*])"), italic_format))
+        self.rules.append((re.compile(r"(?<!_)_(?![_]).*?(?<!_)_(?![_])"), italic_format))
 
         # Strikethrough
         strike_format = QTextCharFormat()

@@ -1,8 +1,6 @@
 import sys
-import markdown
 import re
 import qtawesome as qta
-from pygments.formatters import HtmlFormatter
 from PySide6.QtWidgets import (
     QMainWindow, QSplitter, QWidget, QVBoxLayout, QToolBar, 
     QFileDialog, QMessageBox, QApplication, QMenu, QWidgetAction, QToolButton
@@ -12,6 +10,9 @@ from PySide6.QtGui import QAction, QIcon, QFont, QTextCursor
 from widgets.editor import Editor
 from widgets.preview import Preview
 from utils.themes import Themes
+from utils.renderer import Renderer
+from utils.format_analyzer import FormatStateAnalyzer
+from utils.exporter import ExportService
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -32,15 +33,15 @@ class MainWindow(QMainWindow):
         self.loading_file = False
         self.current_theme = Themes.LIGHT
         
+        # Initialize Renderer
+        self.renderer = Renderer()
+        
         # --- FIX 1: Timer for Debouncing (задержка рендеринга) ---
         self.render_timer = QTimer()
         self.render_timer.setSingleShot(True)
         self.render_timer.setInterval(200) # 200 мс задержка
         self.render_timer.timeout.connect(self.render_markdown)
         # ---------------------------------------------------------
-
-        # Generate Pygments CSS
-        self.pygments_css = HtmlFormatter(style='friendly').get_style_defs('.codehilite')
 
         # Central Widget and Layout
         self.central_widget = QWidget()
@@ -65,6 +66,10 @@ class MainWindow(QMainWindow):
 
         # Initial sizes
         self.splitter.setSizes([600, 600])
+
+        # Initialize Helpers
+        self.analyzer = FormatStateAnalyzer(self.editor)
+        self.exporter = ExportService(self, self.editor, self.preview, self.renderer, lambda: self.current_theme)
 
         # Connections
         # --- FIX 2: Connect to timer instead of direct render ---
@@ -121,84 +126,23 @@ class MainWindow(QMainWindow):
 
     def update_format_toolbar(self):
         """
-        Обновляет кнопки тулбара на основе анализа текста (Regex).
-        Это безопасный метод, который не вызывает крашей PySide6/C++.
+        Обновляет кнопки тулбара на основе анализа текста (используя FormatStateAnalyzer).
         """
-        try:
-            cursor = self.editor.textCursor()
-            block = cursor.block()
-            if not block.isValid():
-                return
-            
-            # 1. Получаем текст текущей строки и позицию курсора внутри нее
-            line_text = block.text()
-            pos = cursor.positionInBlock()
-            
-            # 2. Проверка заголовков (H1-H3)
-            # Если строка начинается с #, и курсор на этой строке
-            match = re.match(r"^(#+)\s", line_text)
-            header_level = len(match.group(1)) if match else 0
-            
-            if hasattr(self, 'h1_action'): self.h1_action.setChecked(header_level == 1)
-            if hasattr(self, 'h2_action'): self.h2_action.setChecked(header_level == 2)
-            if hasattr(self, 'h3_action'): self.h3_action.setChecked(header_level == 3)
-            
-            # 3. Проверка форматирования (Bold, Italic, Code, Strike) через Regex
-            # Мы ищем все вхождения паттернов в строке и проверяем, попадает ли курсор внутрь
-            
-            is_bold = False
-            is_italic = False
-            is_strike = False
-            is_code = False
-            
-            # Функция-хелпер для проверки попадания курсора в Regex
-            def check_cursor_in_regex(pattern):
-                # pattern должен иметь группу захвата, или просто матчить весь кусок
-                for match in re.finditer(pattern, line_text):
-                    # Проверяем: start <= cursor <= end
-                    # Добавляем +2 к start/end для учета самих маркеров (**, __ и т.д.), 
-                    # чтобы кнопка горела, даже если мы стоим вплотную к маркеру.
-                    if match.start() <= pos <= match.end():
-                        return True
-                return False
-
-            # BOLD: **text** или __text__
-            if check_cursor_in_regex(r"\*\*.*?\*\*") or check_cursor_in_regex(r"__.*?__"):
-                is_bold = True
-                
-            # ITALIC: *text* или _text_
-            # (Упрощенно, чтобы не конфликтовать с bold, проверяем, что это не часть bold)
-            # В Markdown парсинг сложный, но для UI кнопок этого достаточно.
-            if not is_bold:
-                if check_cursor_in_regex(r"\*.*?\*") or check_cursor_in_regex(r"_.*?_"):
-                    is_italic = True
-            
-            # STRIKE: ~~text~~
-            if check_cursor_in_regex(r"~~.*?~~"):
-                is_strike = True
-                
-            # CODE: `text`
-            if check_cursor_in_regex(r"`.*?`"):
-                is_code = True
-
-            # Применяем состояния
-            if hasattr(self, 'bold_action'): self.bold_action.setChecked(is_bold)
-            if hasattr(self, 'italic_action'): self.italic_action.setChecked(is_italic)
-            if hasattr(self, 'strikethrough_action'): self.strikethrough_action.setChecked(is_strike)
-            if hasattr(self, 'code_action'): self.code_action.setChecked(is_code)
-            
-            # 4. Проверка списков и цитат
-            is_quote = line_text.startswith("> ")
-            if hasattr(self, 'quote_action'): self.quote_action.setChecked(is_quote)
-            
-            is_ul = bool(re.match(r"^(\*|\-|\+)\s", line_text))
-            is_ol = bool(re.match(r"^\d+\.\s", line_text))
-            
-            if hasattr(self, 'ul_action'): self.ul_action.setChecked(is_ul)
-            if hasattr(self, 'ol_action'): self.ol_action.setChecked(is_ol)
-            
-        except Exception:
-            pass
+        state = self.analyzer.analyze()
+        
+        if hasattr(self, 'h1_action'): self.h1_action.setChecked(state["h1"])
+        if hasattr(self, 'h2_action'): self.h2_action.setChecked(state["h2"])
+        if hasattr(self, 'h3_action'): self.h3_action.setChecked(state["h3"])
+        
+        if hasattr(self, 'bold_action'): self.bold_action.setChecked(state["bold"])
+        if hasattr(self, 'italic_action'): self.italic_action.setChecked(state["italic"])
+        if hasattr(self, 'strikethrough_action'): self.strikethrough_action.setChecked(state["strike"])
+        if hasattr(self, 'code_action'): self.code_action.setChecked(state["code"])
+        
+        if hasattr(self, 'quote_action'): self.quote_action.setChecked(state["quote"])
+        
+        if hasattr(self, 'ul_action'): self.ul_action.setChecked(state["ul"])
+        if hasattr(self, 'ol_action'): self.ol_action.setChecked(state["ol"])
             
     def closeEvent(self, event):
         if self.maybe_save():
@@ -209,7 +153,7 @@ class MainWindow(QMainWindow):
     def setup_toolbar(self):
         self.toolbar = QToolBar("Main Toolbar")
         # Устанавливаем компактный размер иконок
-        self.toolbar.setIconSize(QSize(18, 18))
+        self.toolbar.setIconSize(QSize(16, 16))
         self.addToolBar(self.toolbar)
 
         self.open_action = QAction(qta.icon('fa5s.folder-open'), "Open", self)
@@ -265,7 +209,7 @@ class MainWindow(QMainWindow):
         self.addToolBarBreak()
         self.format_toolbar = QToolBar("Formatting")
         # Устанавливаем компактный размер иконок
-        self.format_toolbar.setIconSize(QSize(18, 18))
+        self.format_toolbar.setIconSize(QSize(16, 16))
         self.addToolBar(self.format_toolbar)
 
         self.bold_action = QAction(qta.icon('fa5s.bold'), "Bold", self)
@@ -335,105 +279,35 @@ class MainWindow(QMainWindow):
 
         try:
             text = self.editor.toPlainText()
-            processed_text = self.preprocess_text(text)
             
-            # --- MERMAID SUPPORT START ---
-            # Функция-форматтер для pymdownx.superfences
-            def custom_fence_mermaid(source, language, class_name, options, md, **kwargs):
-                return f'<div class="mermaid">{source}</div>'
-
-            # Конфигурация расширений
-            extension_configs = {
-                'pymdownx.superfences': {
-                    'custom_fences': [
-                        {
-                            'name': 'mermaid',
-                            'class': 'mermaid',
-                            'format': custom_fence_mermaid
-                        }
-                    ]
-                }
-            }
-            
-            extensions = [
-                'fenced_code', 
-                'tables', 
-                'codehilite', 
-                'nl2br', 
-                'sane_lists',
-                'pymdownx.superfences' # Заменяет стандартный fenced_code для mermaid
-            ]
-            
-            html = markdown.markdown(
-                processed_text, 
-                extensions=extensions,
-                extension_configs=extension_configs
-            )
-            # --- MERMAID SUPPORT END ---
+            # Select Pygments style based on theme
+            pygments_style = 'monokai' if self.current_theme['name'] == 'Dark' else 'friendly'
+            pygments_css = self.renderer.get_pygments_css(pygments_style)
             
             extra_css = self.current_theme.get("preview_css", "")
             
-            # Передаем тему (dark/light) в превью, чтобы Mermaid знал, как рисовать
-            is_dark = self.current_theme['name'] == 'Dark'
-            self.preview.update_content(html, self.pygments_css + "\n" + extra_css, force_reload=force_reload, is_dark=is_dark)
+            # Combine CSS
+            full_css = pygments_css + "\n" + extra_css
+            
+            theme_config = {
+                "css": full_css,
+                "mermaid_theme": 'dark' if self.current_theme['name'] == 'Dark' else 'default'
+            }
+            
+            # Render parts for optimized update
+            parts = self.renderer.render_parts(text, theme_config)
+            
+            # Construct full HTML for fallback
+            full_html = self.renderer.render_markdown(text, theme_config)
+            
+            self.preview.update_content(full_html, parts, force_reload=force_reload)
             
             if not self.loading_file:
                 self.set_dirty(True)
         except Exception as e:
             print(f"Render error: {e}")
-            
-    def preprocess_text(self, text):
-        parts = []
-        last_pos = 0
-        total_len = len(text)
-        
-        while last_pos < total_len:
-            backtick_pos = text.find('```', last_pos)
-            tilde_pos = text.find('~~~', last_pos)
-            
-            if backtick_pos == -1 and tilde_pos == -1:
-                parts.append(self.process_newlines(text[last_pos:]))
-                break
-                
-            if backtick_pos == -1:
-                start_pos = tilde_pos
-                marker = '~~~'
-            elif tilde_pos == -1:
-                start_pos = backtick_pos
-                marker = '```'
-            else:
-                if backtick_pos < tilde_pos:
-                    start_pos = backtick_pos
-                    marker = '```'
-                else:
-                    start_pos = tilde_pos
-                    marker = '~~~'
-                    
-            if start_pos > last_pos:
-                parts.append(self.process_newlines(text[last_pos:start_pos]))
-            
-            search_start = start_pos + 3
-            end_pos = text.find(marker, search_start)
-            
-            if end_pos == -1:
-                parts.append(text[start_pos:])
-                break
-            else:
-                end_block = end_pos + 3
-                parts.append(text[start_pos:end_block])
-                last_pos = end_block
-                
-        return ''.join(parts)
-
-    def process_newlines(self, text):
-        def repl(match):
-            n = len(match.group(0))
-            extras = n - 2
-            if extras > 0:
-                 return '\n\n' + ('&nbsp;\n\n' * extras)
-            return match.group(0)
-        
-        return re.sub(r'\n{3,}', repl, text)
+            import traceback
+            traceback.print_exc()
 
     def on_preview_loaded(self, ok):
         if ok:
@@ -539,37 +413,7 @@ class MainWindow(QMainWindow):
         self.preview.setVisible(checked)
 
     def export_html(self):
-        file_path, _ = QFileDialog.getSaveFileName(self, "Export HTML", "", "HTML Files (*.html)")
-        if file_path:
-            text = self.editor.toPlainText()
-            body_content = markdown.markdown(text, extensions=['fenced_code', 'tables', 'codehilite'])
-            
-            full_html = f"""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <style>
-                    body {{ font-family: sans-serif; padding: 20px; line-height: 1.6; }}
-                    code {{ background-color: #f0f0f0; padding: 2px 4px; border-radius: 4px; font-family: Consolas, monospace; }}
-                    pre {{ background-color: #f0f0f0; padding: 10px; border-radius: 4px; overflow-x: auto; }}
-                    blockquote {{ border-left: 4px solid #ccc; margin: 0; padding-left: 10px; color: #666; }}
-                    table {{ border-collapse: collapse; width: 100%; }}
-                    th, td {{ border: 1px solid #ddd; padding: 8px; }}
-                    tr:nth-child(even) {{ background-color: #f2f2f2; }}
-                    img {{ max-width: 100%; }}
-                    {self.pygments_css}
-                </style>
-            </head>
-            <body>
-                {body_content}
-            </body>
-            </html>
-            """
-            with open(file_path, 'w', encoding='utf-8') as f:
-                f.write(full_html)
-            QMessageBox.information(self, "Export", "Exported to HTML successfully!")
+        self.exporter.export_html()
 
     def export_pdf(self):
-        file_path, _ = QFileDialog.getSaveFileName(self, "Export PDF", "", "PDF Files (*.pdf)")
-        if file_path:
-            self.preview.page().printToPdf(file_path)
+        self.exporter.export_pdf()

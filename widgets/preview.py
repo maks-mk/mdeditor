@@ -13,104 +13,61 @@ class Preview(QWebEngineView):
         if ok:
             self.is_loaded = True
 
-    def update_content(self, html_content, extra_css="", force_reload=False, is_dark=False):
+    def update_content(self, html_content, parts=None, force_reload=False):
         # --- FIX 4: Safety Check for IPC Message Size ---
         # Если HTML слишком большой (> 500KB), отправлять его через JS (json.dumps) опасно.
         # Это может вызвать зависание или IPC Error. В таком случае делаем полную перезагрузку.
         SAFE_JS_LIMIT = 500_000 
         is_too_large = len(html_content) > SAFE_JS_LIMIT
 
-        mermaid_theme = 'dark' if is_dark else 'default'
-
-        if self.is_loaded and not force_reload and not is_too_large:
+        if self.is_loaded and not force_reload and not is_too_large and parts:
             # Use JS to update body content to preserve scroll position
             # Use QTimer to decouple from current event loop
             
             def do_update():
-                js = f"document.body.innerHTML = {json.dumps(html_content)};"
-                css_js = json.dumps(extra_css)
+                # Обновляем контент
+                js = f"var content = document.getElementById('content'); if(content) content.innerHTML = {json.dumps(parts['body'])};"
+                
+                # Обновляем стили
+                css_js = json.dumps(parts['css'])
                 js += f"""
                     var style = document.getElementById('custom-style');
                     if (style) {{
                         style.innerHTML = {css_js};
                     }}
-                    
-                    if (window.mermaid) {{
-                        try {{
-                            mermaid.initialize({{ startOnLoad: false, theme: '{mermaid_theme}' }});
-                        }} catch (e) {{}}
-                        mermaid.run();
-                    }}
                 """
+                
+                # Запуск Mermaid, если нужно
+                if parts.get('has_mermaid'):
+                    mermaid_cdn = parts['mermaid_cdn']
+                    mermaid_run = parts['js_run']
+                    
+                    # Логика загрузки скрипта, если его еще нет
+                    js += f"""
+                    if (!window.mermaid) {{
+                        console.log('Loading Mermaid from CDN...');
+                        var script = document.createElement('script');
+                        script.src = '{mermaid_cdn}';
+                        script.onload = function() {{
+                            console.log('Mermaid loaded');
+                            {mermaid_run}
+                        }};
+                        script.onerror = function() {{
+                            console.error('Failed to load Mermaid');
+                        }};
+                        document.head.appendChild(script);
+                    }} else {{
+                        {mermaid_run}
+                    }}
+                    """
+                
                 self.page().runJavaScript(js)
             
             QTimer.singleShot(0, do_update)
         else:
             # Full reload
             self.is_loaded = False
-            
-            full_html = f"""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
-                <script>
-                    document.addEventListener("DOMContentLoaded", function() {{
-                        if (window.mermaid) {{
-                            try {{
-                                mermaid.initialize({{ startOnLoad: false, theme: '{mermaid_theme}' }});
-                            }} catch (e) {{}}
-                            mermaid.run();
-                        }}
-                    }});
-                </script>
-                <style>
-                    body {{
-                        font-family: sans-serif;
-                        padding: 20px;
-                        line-height: 1.6;
-                    }}
-                    code {{
-                        background-color: #f0f0f0;
-                        padding: 2px 4px;
-                        border-radius: 4px;
-                        font-family: Consolas, monospace;
-                    }}
-                    pre {{
-                        background-color: #f0f0f0;
-                        padding: 10px;
-                        border-radius: 4px;
-                        overflow-x: auto;
-                    }}
-                    blockquote {{
-                        border-left: 4px solid #ccc;
-                        margin: 0;
-                        padding-left: 10px;
-                        color: #666;
-                    }}
-                    table {{
-                        border-collapse: collapse;
-                        width: 100%;
-                    }}
-                    th, td {{
-                        border: 1px solid #ddd;
-                        padding: 8px;
-                    }}
-                    tr:nth-child(even) {{background-color: #f2f2f2;}}
-                    img {{
-                        max-width: 100%;
-                    }}
-                </style>
-                <style id="custom-style">
-                    {extra_css}
-                </style>
-            </head>
-            <body>
-                {html_content}
-            </body>
-            </html>
-            """
-            self.setHtml(full_html)
+            self.setHtml(html_content)
 
     @Slot(int, int)
     def sync_scroll(self, value, maximum):
