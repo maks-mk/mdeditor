@@ -1,4 +1,30 @@
 class Themes:
+    BASE_CSS = """
+        /* Базовые стили, чтобы контент не прилипал к краям */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+            padding: 20px;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        .markdown-body {
+            box-sizing: border-box;
+            min-width: 200px;
+            max-width: 980px;
+            margin: 0 auto;
+        }
+        /* Стили для mermaid div */
+        .mermaid {
+            background: transparent;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        /* Если Mermaid не загрузился, показываем исходный код с фоном (опционально) */
+        .mermaid[data-processed="false"] {
+            background: #f0f0f0;
+        }
+    """
+
     LIGHT = {
         "name": "Light",
         "qss": """
@@ -21,8 +47,8 @@ class Themes:
                 background-color: transparent;
                 border: 1px solid transparent;
                 border-radius: 4px;
-                padding: 2px;
-                margin: 1px;
+                padding: 1px;
+                margin: 0px;
             }
             QToolButton:hover {
                 background-color: #e1e4e8;
@@ -47,8 +73,12 @@ class Themes:
             "background": "#ffffff",
             "text": "#24292e"
         },
-        "preview_css": """
-            body { background-color: #ffffff; color: #24292e; }
+        "preview_css": BASE_CSS + """
+            body { 
+                background-color: #ffffff; 
+                color: #24292e; 
+                padding-bottom: 80vh; /* Allow scrolling past content */
+            }
             a { color: #0366d6; }
             code { background-color: #f6f8fa; color: #24292e; }
             pre { background-color: #f6f8fa; }
@@ -65,11 +95,11 @@ class Themes:
                 background-color: #1e1e1e;
             }
             QPlainTextEdit {
-                background-color: #ffffff; /* Editor stays light like GitHub */
-                color: #24292e;
+                background-color: #1e1e1e; /* Dark editor */
+                color: #d4d4d4;
                 border: 1px solid #333333;
-                selection-background-color: #b3d7ff;
-                selection-color: #000000;
+                selection-background-color: #264f78;
+                selection-color: #ffffff;
             }
             QToolBar {
                 background-color: #252526;
@@ -80,8 +110,8 @@ class Themes:
                 background-color: transparent;
                 border: 1px solid transparent;
                 border-radius: 4px;
-                padding: 2px;
-                margin: 1px;
+                padding: 1px;
+                margin: 0px;
                 color: #d4d4d4; /* Text color for buttons with text */
             }
             QToolButton:hover {
@@ -114,22 +144,26 @@ class Themes:
             }
         """,
         "highlight_colors": {
-            "header": "#005cc5",
-            "bold": "#24292e", # default but bold
-            "italic": "#24292e", # default but italic
-            "code": "#d73a49",
-            "background": "#ffffff",
-            "text": "#24292e",
-            "selection-background-color": "#b3d7ff"
+            "header": "#569cd6",
+            "bold": "#d4d4d4", 
+            "italic": "#d4d4d4",
+            "code": "#ce9178",
+            "background": "#1e1e1e",
+            "text": "#d4d4d4",
+            "selection-background-color": "#264f78"
         },
-        "preview_css": """
-            body { background-color: #0d1117; color: #c9d1d9; }
+        "preview_css": BASE_CSS + """
+            body { 
+                background-color: #1e1e1e; 
+                color: #d4d4d4; 
+                padding-bottom: 80vh; /* Allow scrolling past content */
+            }
             a { color: #58a6ff; }
-            code { background-color: #161b22; color: #c9d1d9; }
-            pre { background-color: #161b22; }
+            code { background-color: #2d2d2d; color: #d4d4d4; }
+            pre { background-color: #2d2d2d; }
             blockquote { border-left-color: #30363d; color: #8b949e; }
             table th, table td { border-color: #30363d; }
-            tr:nth-child(even) { background-color: #161b22; }
+            tr:nth-child(even) { background-color: #2d2d2d; }
             img { opacity: 0.9; }
         """
     }

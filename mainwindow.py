@@ -9,18 +9,27 @@ from PySide6.QtCore import Qt, QUrl, QTimer, QSize
 from PySide6.QtGui import QAction, QIcon, QFont, QTextCursor
 from widgets.editor import Editor
 from widgets.preview import Preview
+from widgets.search_panel import SearchPanel
 from utils.themes import Themes
 from utils.renderer import Renderer
 from utils.format_analyzer import FormatStateAnalyzer
 from utils.exporter import ExportService
+from utils.search_controller import SearchController
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         
+        self.setup_ui()
+        self.setup_helpers()
+        self.setup_connections()
+        
+        # Initial Render
+        self.apply_theme(self.current_theme)
+        self.render_markdown()
+
+    def setup_ui(self):
         # --- УСТАНОВКА ИКОНКИ ПРИЛОЖЕНИЯ ---
-        # Используем логотип Markdown из FontAwesome
-        # color='#2b5b84' - классический синий цвет Markdown
         app_icon = qta.icon('fa5b.markdown', color='#2b5b84') 
         self.setWindowIcon(app_icon)
         # -----------------------------------
@@ -32,26 +41,17 @@ class MainWindow(QMainWindow):
         self.is_dirty = False
         self.loading_file = False
         self.current_theme = Themes.LIGHT
-        
-        # Initialize Renderer
-        self.renderer = Renderer()
-        
-        # --- FIX 1: Timer for Debouncing (задержка рендеринга) ---
-        self.render_timer = QTimer()
-        self.render_timer.setSingleShot(True)
-        self.render_timer.setInterval(200) # 200 мс задержка
-        self.render_timer.timeout.connect(self.render_markdown)
-        # ---------------------------------------------------------
 
         # Central Widget and Layout
         self.central_widget = QWidget()
         self.setCentralWidget(self.central_widget)
         self.layout = QVBoxLayout(self.central_widget)
         self.layout.setContentsMargins(0, 0, 0, 0)
+        self.layout.setSpacing(0)
 
         # Toolbar
         self.setup_toolbar()
-
+        
         # Splitter for Editor and Preview
         self.splitter = QSplitter(Qt.Horizontal)
         self.layout.addWidget(self.splitter)
@@ -67,33 +67,86 @@ class MainWindow(QMainWindow):
         # Initial sizes
         self.splitter.setSizes([600, 600])
 
-        # Initialize Helpers
+        # Search Panel (Overlay on top of editor)
+        self.search_panel = SearchPanel(self.editor) 
+
+    def setup_helpers(self):
+        # Initialize Renderer
+        self.renderer = Renderer()
+        
+        # Timer for Debouncing
+        self.render_timer = QTimer()
+        self.render_timer.setSingleShot(True)
+        self.render_timer.setInterval(200)
+        self.render_timer.timeout.connect(self.render_markdown)
+
+        # Helpers
         self.analyzer = FormatStateAnalyzer(self.editor)
         self.exporter = ExportService(self, self.editor, self.preview, self.renderer, lambda: self.current_theme)
+        self.search_controller = SearchController(self.editor)
+
+    def setup_connections(self):
+        # Search Connections
+        self.search_panel.text_changed.connect(self.search_controller.set_search_text)
+        self.search_panel.text_changed.connect(self.search_controller.find_next) # Auto-find first match
+        self.search_panel.search_next.connect(self.search_controller.find_next)
+        self.search_panel.search_prev.connect(self.search_controller.find_previous)
+        self.search_panel.search_closed.connect(self.search_controller.clear)
+        self.search_panel.search_closed.connect(lambda: self.editor.setFocus()) # Вернуть фокус в редактор
+
+        # Connect match info
+        self.search_controller.match_found.connect(self.search_panel.update_count)
+
+        # Setup Search Shortcuts
+        self.setup_search_shortcuts()
 
         # Connections
-        # --- FIX 2: Connect to timer instead of direct render ---
         self.editor.textChanged.connect(self.start_render_timer)
-        # ------------------------------------------------------
         
         self.editor.scroll_changed.connect(self.preview.sync_scroll)
         self.preview.loadFinished.connect(self.on_preview_loaded)
         self.editor.cursor_position_changed.connect(self.update_format_toolbar)
-        
-        # Initial Render
-        self.apply_theme(self.current_theme)
-        self.render_markdown()
 
     def start_render_timer(self):
         """Запускает таймер рендеринга при изменении текста"""
         self.render_timer.start()
+
+    def setup_search_shortcuts(self):
+        # Ctrl+F
+        self.find_action = QAction("Find", self)
+        self.find_action.setShortcut("Ctrl+F")
+        self.find_action.triggered.connect(self.show_search)
+        self.addAction(self.find_action)
+
+    def show_search(self):
+        if self.search_panel.isVisible():
+            # Если уже открыт - фокусируем и выделяем текст
+            self.search_panel.focus_input()
+            
+            # Если есть выделенный текст в редакторе, копируем его в поиск
+            cursor = self.editor.textCursor()
+            if cursor.hasSelection():
+                text = cursor.selectedText()
+                self.search_panel.set_text(text)
+        else:
+            # Открываем
+            self.search_panel.show_search()
+            
+            # Копируем выделенный текст
+            cursor = self.editor.textCursor()
+            if cursor.hasSelection():
+                text = cursor.selectedText()
+                self.search_panel.set_text(text)
 
     def apply_theme(self, theme):
         self.current_theme = theme
         self.setStyleSheet(theme["qss"])
         self.editor.set_theme(theme["highlight_colors"])
         
-        icon_color = 'white' if theme['name'] == 'Dark' else 'black'
+        is_dark = theme['name'] == 'Dark'
+        self.search_panel.set_theme(is_dark) # Обновляем тему поиска
+        
+        icon_color = 'white' if is_dark else 'black'
         self.update_icons(icon_color)
         
         # Force render to update preview CSS

@@ -94,6 +94,7 @@ class Editor(QPlainTextEdit):
         self.verticalScrollBar().valueChanged.connect(self.on_scroll)
         self.cursorPositionChanged.connect(self.on_cursor_changed)
         
+        self.search_extra_selections = [] # Хранение подсветок поиска
         self.highlight_current_line()
     
     def line_number_area_width(self):
@@ -133,7 +134,14 @@ class Editor(QPlainTextEdit):
         self.highlight_current_line()
 
     def highlight_current_line(self):
+        """
+        Обновляет все ExtraSelections:
+        1. Подсветка текущей строки
+        2. Подсветка результатов поиска
+        """
         extra_selections = []
+
+        # 1. Current Line Highlight
         if not self.isReadOnly():
             selection = QTextEdit.ExtraSelection()
             line_color = getattr(self, 'current_line_color', QColor("#e8f2ff"))
@@ -142,7 +150,18 @@ class Editor(QPlainTextEdit):
             selection.cursor = self.textCursor()
             selection.cursor.clearSelection()
             extra_selections.append(selection)
+        
+        # 2. Add Search Highlights
+        extra_selections.extend(self.search_extra_selections)
+
         self.setExtraSelections(extra_selections)
+
+    def set_search_highlights(self, selections: list[QTextEdit.ExtraSelection]):
+        """
+        Устанавливает подсветку для поиска и обновляет отображение.
+        """
+        self.search_extra_selections = selections
+        self.highlight_current_line() # Re-apply all selections
     
     def lineNumberAreaPaintEvent(self, event):
         painter = QPainter(self.line_number_area)
